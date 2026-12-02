@@ -81,8 +81,9 @@ type TemplateOwner struct {
 }
 
 type TemplateVersionOption struct {
-	Version string `json:"version"`
-	Image   string `json:"image"`
+	Version        string   `json:"version"`
+	Image          string   `json:"image"`
+	DefaultCommand []string `json:"defaultCommand,omitzero"`
 }
 
 type NetworkVolumeMount struct {

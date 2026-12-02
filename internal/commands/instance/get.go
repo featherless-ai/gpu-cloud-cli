@@ -60,6 +60,25 @@ func computeLabel(instance api.Instance) string {
 	return fmt.Sprintf("%d cores / %d GiB", resources.CPUCores, resources.MemoryGiB)
 }
 
+// startCommand is the instance's own command, else what its template or image runs in its place.
+func startCommand(item api.Instance) string {
+	if len(item.Command) > 0 {
+		return strings.Join(item.Command, " ")
+	}
+
+	source := "image default"
+
+	if item.Template.Value != nil || item.TemplateVersion.Value != nil {
+		source = "template default"
+	}
+
+	if len(item.DefaultCommand) > 0 {
+		return strings.Join(item.DefaultCommand, " ") + " (" + source + ")"
+	}
+
+	return strings.ToUpper(source[:1]) + source[1:]
+}
+
 func describeInstance(item api.Instance, now time.Time) string {
 	lines := []string{
 		"NAME        " + item.Name,
@@ -107,13 +126,7 @@ func describeInstance(item api.Instance, now time.Time) string {
 	}
 
 	if item.Command != nil {
-		command := "Template default"
-
-		if len(item.Command) > 0 {
-			command = strings.Join(item.Command, " ")
-		}
-
-		lines = append(lines, "COMMAND     "+command)
+		lines = append(lines, "COMMAND     "+startCommand(item))
 	}
 
 	for _, variable := range item.Environment {
