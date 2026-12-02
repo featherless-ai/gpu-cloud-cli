@@ -13,6 +13,19 @@ import (
 	"featherless.ai/featherless-cloud/internal/output"
 )
 
+// templateCommand is the template's own start command, else what its current version's image runs.
+func templateCommand(item api.Template) string {
+	if len(item.Command) > 0 {
+		return strings.Join(item.Command, " ")
+	}
+
+	if len(item.Versions) > 0 && len(item.Versions[0].DefaultCommand) > 0 {
+		return strings.Join(item.Versions[0].DefaultCommand, " ") + " (image default)"
+	}
+
+	return "-"
+}
+
 func describeTemplate(item api.Template, all []api.Template, pricing []api.PriceRate) string {
 	vendors := make([]string, len(item.GPUVendors))
 
@@ -75,7 +88,7 @@ func describeTemplate(item api.Template, all []api.Template, pricing []api.Price
 		"IMAGE       "+item.Image,
 		"COMPUTE     "+computeName(pricing, item.ComputeSKU),
 		"DISK        "+disk,
-		"COMMAND     "+orDash(strings.Join(item.Command, " ")),
+		"COMMAND     "+templateCommand(item),
 		"ENV         "+orDash(strings.Join(environment, " ")),
 		"SECRETS     "+orDash(strings.Join(item.SecretNames, " ")),
 		"VOLUMES     "+orDash(strings.Join(mounts, " ")),

@@ -97,6 +97,7 @@ type Instance struct {
 	Template            Nullish[TemplateRef]             `json:"template,omitzero"`
 	Image               *InstanceImage                   `json:"image,omitzero"`
 	Command             []string                         `json:"command,omitzero"`
+	DefaultCommand      []string                         `json:"defaultCommand,omitzero"`
 	Environment         []EnvVar                         `json:"environment,omitzero"`
 	SecretNames         []string                         `json:"secretNames,omitzero"`
 	LastError           Nullish[string]                  `json:"lastError,omitzero"`
