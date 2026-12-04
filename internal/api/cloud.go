@@ -190,10 +190,16 @@ type TemplateBody struct {
 	Command              []string             `json:"command,omitzero"`
 	Environment          []EnvVar             `json:"environment,omitzero"`
 	// Secrets replace the saved secrets.
-	Secrets     []EnvVar `json:"secrets,omitzero"`
-	PublicPorts []int    `json:"publicPorts,omitzero"`
+	Secrets     []TemplateSecret `json:"secrets,omitzero"`
+	PublicPorts []int            `json:"publicPorts,omitzero"`
 	// Tags replace the saved tags.
 	Tags []string `json:"tags,omitzero"`
+}
+
+// TemplateSecret without a Value keeps the template's saved value of that name.
+type TemplateSecret struct {
+	Name  string  `json:"name"`
+	Value *string `json:"value,omitzero"`
 }
 
 // TerminalTarget opens the named tmux session (Tmux) or reattaches one by id

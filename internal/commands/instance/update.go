@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -13,14 +14,15 @@ import (
 )
 
 type updateOptions struct {
-	name     string
-	image    string
-	registry string
-	disk     string
-	command  string
-	env      []string
-	port     []string
-	profile  string
+	name      string
+	image     string
+	registry  string
+	disk      string
+	command   string
+	env       []string
+	removeEnv []string
+	port      []string
+	profile   string
 }
 
 // registriesOrNull completes --registry, where null switches to public pulls.
@@ -37,7 +39,7 @@ func registriesOrNull(word string, ctx *completion.Context) ([]string, error) {
 	return names, nil
 }
 
-func updateBody(cmd *cobra.Command, client api.Cloud, opts *updateOptions) (api.UpdateInstanceBody, bool, error) {
+func updateBody(cmd *cobra.Command, client api.Cloud, id string, opts *updateOptions) (api.UpdateInstanceBody, bool, error) {
 	var body api.UpdateInstanceBody
 	flags := cmd.Flags()
 	hasChanges := false
@@ -102,14 +104,22 @@ func updateBody(cmd *cobra.Command, client api.Cloud, opts *updateOptions) (api.
 		hasChanges = true
 	}
 
-	if len(opts.env) > 0 {
-		environment, err := variables(opts.env, "env")
+	if len(opts.env) > 0 || len(opts.removeEnv) > 0 {
+		instance, err := client.GetInstance(cmd.Context(), id)
 		if err != nil {
 			return body, false, err
 		}
 
-		body.Environment = environment
-		hasChanges = true
+		environment, err := shared.MergeEnvironment(instance.Environment, opts.env, opts.removeEnv)
+		if err != nil {
+			return body, false, err
+		}
+
+		// Sending the same list would still restart a running instance.
+		if !slices.Equal(environment, instance.Environment) {
+			body.Environment = environment
+			hasChanges = true
+		}
 	}
 
 	if len(opts.port) > 0 {
@@ -145,7 +155,7 @@ func newUpdateCommand() *cobra.Command {
 				return err
 			}
 
-			body, hasChanges, err := updateBody(cmd, client, &opts)
+			body, hasChanges, err := updateBody(cmd, client, id, &opts)
 			if err != nil {
 				return err
 			}
@@ -174,7 +184,8 @@ func newUpdateCommand() *cobra.Command {
 	completion.Flag(cmd, "registry", registriesOrNull)
 	shared.Option(cmd, &opts.disk, "--disk <gb>", "", "container disk in GB, 20-2000 (requires stopped state)")
 	shared.Option(cmd, &opts.command, "--command <string>", "", "start command, whitespace-split (requires stopped state)")
-	shared.Repeatable(cmd, &opts.env, "--env <K=V>", "environment variable, repeatable — replaces the whole environment")
+	shared.Repeatable(cmd, &opts.env, "--env <K=V>", "set an environment variable, repeatable; the others stay")
+	shared.Repeatable(cmd, &opts.removeEnv, "--remove-env <name>", "remove an environment variable, repeatable")
 	shared.Repeatable(cmd, &opts.port, "--port <port|none>", "public port, repeatable — replaces every public port, applied at once; \"none\" removes them")
 	shared.Option(cmd, &opts.profile, "--profile <name>", "", "profile to use")
 	completion.Flag(cmd, "profile", shared.Profiles)

@@ -319,6 +319,79 @@ func TestToEnvironmentRejectsDuplicatesWithTheConsoleCopy(t *testing.T) {
 	wantError(t, err, "Variable names must be valid and unique.")
 }
 
+func TestMergeEnvironmentSetsInPlaceAddsAtTheEndAndRemoves(t *testing.T) {
+	current := []api.EnvVar{{Name: "A", Value: "1"}, {Name: "B", Value: "1"}, {Name: "C", Value: "1"}}
+	got, err := MergeEnvironment(current, []string{"D=4", "B=2"}, []string{"C", "MISSING"})
+	want := []api.EnvVar{{Name: "A", Value: "1"}, {Name: "B", Value: "2"}, {Name: "D", Value: "4"}}
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, %v; want %#v", got, err, want)
+	}
+
+	if current[1].Value != "1" || len(current) != 3 {
+		t.Errorf("changed the current list: %#v", current)
+	}
+}
+
+func TestMergeEnvironmentRemovingEveryVariableLeavesAnEmptyList(t *testing.T) {
+	got, err := MergeEnvironment([]api.EnvVar{{Name: "A", Value: "1"}}, nil, []string{"A"})
+
+	if err != nil || got == nil || len(got) != 0 {
+		t.Errorf("got %#v, %v; want an empty list", got, err)
+	}
+}
+
+func TestMergeEnvironmentRefuses(t *testing.T) {
+	_, err := MergeEnvironment(nil, []string{"novalue"}, nil)
+	wantError(t, err, `--env expects NAME=VALUE, got "novalue"`)
+
+	_, err = MergeEnvironment(nil, []string{"A=1", "A=2"}, nil)
+	wantError(t, err, "Variable names must be valid and unique.")
+
+	_, err = MergeEnvironment(nil, nil, []string{"9BAD"})
+	wantError(t, err, `--remove-env expects a variable name, got "9BAD"`)
+
+	_, err = MergeEnvironment(nil, []string{"A=1"}, []string{"A"})
+	wantError(t, err, "Set or remove A, not both.")
+}
+
+func TestMergeSecretsKeepsSavedSecretsByNameAndSetsTheTypedOnes(t *testing.T) {
+	newValue, keyValue := "new", "x"
+	got, changed, err := MergeSecrets([]string{"TOKEN", "OLD", "KEEP"}, []string{"KEY=x", "TOKEN=new"}, []string{"OLD", "MISSING"})
+	want := []api.TemplateSecret{{Name: "TOKEN", Value: &newValue}, {Name: "KEEP"}, {Name: "KEY", Value: &keyValue}}
+
+	if err != nil || !changed || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, %v, %v; want %#v, changed", got, changed, err, want)
+	}
+}
+
+func TestMergeSecretsReportsNoChangeWhenNothingIsSetOrRemoved(t *testing.T) {
+	got, changed, err := MergeSecrets([]string{"TOKEN"}, nil, []string{"MISSING"})
+
+	if err != nil || changed {
+		t.Errorf("got %#v, %v, %v; want no change", got, changed, err)
+	}
+}
+
+func TestMergeSecretsRemovingEverySecretLeavesAnEmptyList(t *testing.T) {
+	got, changed, err := MergeSecrets([]string{"TOKEN"}, nil, []string{"TOKEN"})
+
+	if err != nil || !changed || got == nil || len(got) != 0 {
+		t.Errorf("got %#v, %v, %v; want an empty list", got, changed, err)
+	}
+}
+
+func TestMergeSecretsRefuses(t *testing.T) {
+	_, _, err := MergeSecrets(nil, []string{"novalue"}, nil)
+	wantError(t, err, `--secret expects NAME=VALUE, got "novalue"`)
+
+	_, _, err = MergeSecrets(nil, nil, []string{"9BAD"})
+	wantError(t, err, `--remove-secret expects a variable name, got "9BAD"`)
+
+	_, _, err = MergeSecrets(nil, []string{"A=1"}, []string{"A"})
+	wantError(t, err, "Set or remove A, not both.")
+}
+
 func TestValidateMountsAcceptsDisjointAbsolutePaths(t *testing.T) {
 	err := ValidateMounts([]api.NetworkVolumeMount{
 		{NetworkVolumeID: "a", MountPath: "/workspace"},
