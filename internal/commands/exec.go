@@ -586,12 +586,21 @@ func warnIfWaitingForCredit(cmd *cobra.Command, ctx *output.Context, client api.
 		return
 	}
 
-	needed := version.FormatDollars(strconv.FormatInt(roundUpToCent(required), 10))
-	onHand := version.FormatDollars(*queue.AvailableCreditMicros.Value)
+	var timeLimit string
+
+	switch {
+	case job.TimeoutSeconds%3600 == 0:
+		timeLimit = fmt.Sprintf("%d h", job.TimeoutSeconds/3600)
+	case job.TimeoutSeconds%60 == 0:
+		timeLimit = fmt.Sprintf("%d min", job.TimeoutSeconds/60)
+	default:
+		timeLimit = fmt.Sprintf("%d s", job.TimeoutSeconds)
+	}
+
 	toAdd := version.FormatDollars(strconv.FormatInt(shortfall, 10))
 	billing := config.ConsoleBaseURL() + "/billing"
 
-	ctx.Warn(fmt.Sprintf("Run Job %s is waiting for credit: it needs %s to start and %s is available. Add %s or more at %s, or submit it again with a shorter --timeout.", job.ShortID, needed, onHand, toAdd, billing))
+	ctx.Warn(fmt.Sprintf("Run Job %s is waiting for credit. Credit must cover the full %s time limit. Add %s more at %s to start this job.", job.ShortID, timeLimit, toAdd, billing))
 }
 
 func roundUpToCent(micros int64) int64 {

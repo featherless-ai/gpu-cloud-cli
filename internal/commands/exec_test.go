@@ -138,9 +138,14 @@ func TestExecSaysWhatCreditARunJobWaitingForCreditNeeds(t *testing.T) {
 		return job
 	}
 
+	forADay := waitingFor("queue_credit", new("60107517"))
+	forADay.TimeoutSeconds = 86400
+
 	enforced := api.RunJobQueue{Waiting: 1, QueueLimit: 1000, AvailableCreditMicros: api.Some("9833332")}
 	unenforced := api.RunJobQueue{Waiting: 1, QueueLimit: 1000}
-	warning := "Warning: Run Job vgjggsynrr is waiting for credit: it needs $60.11 to start and $9.83 is available. Add $50.28 or more at https://console.example/billing, or submit it again with a shorter --timeout.\n"
+	warning := func(timeLimit string) string {
+		return "Warning: Run Job vgjggsynrr is waiting for credit. Credit must cover the full " + timeLimit + " time limit. Add $50.28 more at https://console.example/billing to start this job.\n"
+	}
 
 	cases := []struct {
 		name           string
@@ -149,7 +154,8 @@ func TestExecSaysWhatCreditARunJobWaitingForCreditNeeds(t *testing.T) {
 		wantStderr     string
 		wantQueueReads int
 	}{
-		{"short of credit", waitingFor("queue_credit", new("60107517")), enforced, warning, 1},
+		{"short of credit", waitingFor("queue_credit", new("60107517")), enforced, warning("2 min"), 1},
+		{"short of credit for a day", forADay, enforced, warning("24 h"), 1},
 		{"waiting for capacity", waitingFor("queue_capacity", new("60107517")), enforced, "", 0},
 		{"an API that does not say what it needs", waitingFor("queue_credit", nil), enforced, "", 0},
 		{"credit that does not hold Run Jobs back", waitingFor("queue_credit", new("60107517")), unenforced, "", 1},
