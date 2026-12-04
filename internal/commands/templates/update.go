@@ -46,7 +46,7 @@ func newUpdateCommand() *cobra.Command {
 				return err
 			}
 
-			body, err := templateBody(client, flags, cmd, ctx, template.Environment)
+			body, err := templateBody(client, flags, cmd, ctx, &template)
 			if err != nil {
 				return err
 			}

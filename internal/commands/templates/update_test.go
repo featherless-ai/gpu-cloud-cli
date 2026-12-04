@@ -2,6 +2,7 @@ package templates
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"reflect"
 	"testing"
@@ -28,6 +29,7 @@ var (
 		Name:        "trainer",
 		CanEdit:     true,
 		Environment: []api.EnvVar{{Name: "A", Value: "1"}, {Name: "B", Value: "1"}},
+		SecretNames: []string{"TOKEN", "OLD"},
 	}
 )
 
@@ -52,9 +54,8 @@ func (c *templateCloud) UpdateTemplate(ctx context.Context, id string, body api.
 	return trainer, nil
 }
 
-// sentEnvironment runs a templates command and returns the environment of
-// each body it sent.
-func sentEnvironment(t *testing.T, args ...string) ([][]api.EnvVar, error) {
+// sent runs a templates command and returns each body it sent.
+func sent(t *testing.T, args ...string) ([]api.TemplateBody, error) {
 	t.Helper()
 	cloud := &templateCloud{}
 
@@ -86,13 +87,39 @@ func sentEnvironment(t *testing.T, args ...string) ([][]api.EnvVar, error) {
 	root.SetArgs(append([]string{"templates"}, args...))
 	err := root.Execute()
 
-	environments := make([][]api.EnvVar, len(cloud.sent))
+	return cloud.sent, err
+}
 
-	for i, body := range cloud.sent {
+// sentEnvironment returns the environment of each body a templates command sent.
+func sentEnvironment(t *testing.T, args ...string) ([][]api.EnvVar, error) {
+	t.Helper()
+	bodies, err := sent(t, args...)
+	environments := make([][]api.EnvVar, len(bodies))
+
+	for i, body := range bodies {
 		environments[i] = body.Environment
 	}
 
 	return environments, err
+}
+
+// sentSecrets returns the secrets of each body a templates command sent, as
+// JSON, since a saved secret is kept by sending its name without a value.
+func sentSecrets(t *testing.T, args ...string) ([]string, error) {
+	t.Helper()
+	bodies, err := sent(t, args...)
+	secrets := make([]string, len(bodies))
+
+	for i, body := range bodies {
+		encoded, marshalErr := json.Marshal(body.Secrets)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+
+		secrets[i] = string(encoded)
+	}
+
+	return secrets, err
 }
 
 func TestTemplatesUpdateEnvMergesIntoTheSavedVariables(t *testing.T) {
@@ -135,5 +162,49 @@ func TestTemplatesCreateEnvWithoutABaseSendsOnlyTheTypedVariables(t *testing.T) 
 
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("sent %#v, %v; want %#v", got, err, want)
+	}
+}
+
+func TestTemplatesUpdateSecretKeepsTheSavedSecretsByName(t *testing.T) {
+	got, err := sentSecrets(t, "update", trainer.ShortID, "--secret", "KEY=x")
+	want := []string{`[{"name":"TOKEN"},{"name":"OLD"},{"name":"KEY","value":"x"}]`}
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("sent %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestTemplatesUpdateSecretOverridesAndRemovesByName(t *testing.T) {
+	got, err := sentSecrets(t, "update", trainer.ShortID, "--secret", "TOKEN=new", "--remove-secret", "OLD")
+	want := []string{`[{"name":"TOKEN","value":"new"}]`}
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("sent %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestTemplatesUpdateRemovingEverySecretSendsAnEmptyList(t *testing.T) {
+	got, err := sentSecrets(t, "update", trainer.ShortID, "--remove-secret", "TOKEN", "--remove-secret", "OLD")
+	want := []string{`[]`}
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("sent %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestTemplatesUpdateRemovingAMissingSecretIsNothingToChange(t *testing.T) {
+	got, err := sentSecrets(t, "update", trainer.ShortID, "--remove-secret", "MISSING")
+
+	if len(got) != 0 || err == nil || err.Error() != "Nothing to change. Pass the settings to change, as for templates create." {
+		t.Errorf("sent %q, %v; want nothing to change", got, err)
+	}
+}
+
+func TestTemplatesCreateSecretSendsTheTypedSecrets(t *testing.T) {
+	got, err := sentSecrets(t, "create", "server", "--image", "ghcr.io/acme/server:1", "--secret", "KEY=x")
+	want := []string{`[{"name":"KEY","value":"x"}]`}
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("sent %q, %v; want %q", got, err, want)
 	}
 }
