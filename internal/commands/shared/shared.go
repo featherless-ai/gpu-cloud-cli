@@ -163,17 +163,16 @@ func ToEnvironment(pairs []api.EnvVar) ([]api.EnvVar, error) {
 	return pairs, nil
 }
 
-// MergeEnvironment sets the --env variables in current and drops the
-// --remove-env names; every other variable keeps its value and place.
-func MergeEnvironment(current []api.EnvVar, set, remove []string) ([]api.EnvVar, error) {
-	pairs, err := ParseRepeatable(set, "env")
+// variableChanges reads --<label> NAME=VALUE and --remove-<label> NAME flags.
+func variableChanges(set, remove []string, label string) ([]api.EnvVar, map[string]string, map[string]bool, error) {
+	pairs, err := ParseRepeatable(set, label)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 
 	typed, err := ToEnvironment(pairs)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 
 	values := map[string]string{}
@@ -186,14 +185,25 @@ func MergeEnvironment(current []api.EnvVar, set, remove []string) ([]api.EnvVar,
 
 	for _, name := range remove {
 		if !envNamePattern.MatchString(name) {
-			return nil, errs.Newf("--remove-env expects a variable name, got \"%s\"", name)
+			return nil, nil, nil, errs.Newf("--remove-%s expects a variable name, got \"%s\"", label, name)
 		}
 
 		if _, isSet := values[name]; isSet {
-			return nil, errs.Newf("Set or remove %s, not both.", name)
+			return nil, nil, nil, errs.Newf("Set or remove %s, not both.", name)
 		}
 
 		removed[name] = true
+	}
+
+	return typed, values, removed, nil
+}
+
+// MergeEnvironment sets the --env variables in current and drops the
+// --remove-env names; every other variable keeps its value and place.
+func MergeEnvironment(current []api.EnvVar, set, remove []string) ([]api.EnvVar, error) {
+	typed, values, removed, err := variableChanges(set, remove, "env")
+	if err != nil {
+		return nil, err
 	}
 
 	merged := []api.EnvVar{}
@@ -219,6 +229,44 @@ func MergeEnvironment(current []api.EnvVar, set, remove []string) ([]api.EnvVar,
 	}
 
 	return merged, nil
+}
+
+// MergeSecrets is MergeEnvironment for a template's secrets, whose values the
+// API never returns: a saved secret is kept by sending its name alone.
+// changed is false when the flags would leave the saved secrets as they are.
+func MergeSecrets(saved []string, set, remove []string) (merged []api.TemplateSecret, changed bool, err error) {
+	typed, values, removed, err := variableChanges(set, remove, "secret")
+	if err != nil {
+		return nil, false, err
+	}
+
+	merged = []api.TemplateSecret{}
+	kept := map[string]bool{}
+	changed = len(typed) > 0
+
+	for _, name := range saved {
+		if removed[name] {
+			changed = true
+			continue
+		}
+
+		secret := api.TemplateSecret{Name: name}
+
+		if value, isSet := values[name]; isSet {
+			secret.Value = &value
+		}
+
+		merged = append(merged, secret)
+		kept[name] = true
+	}
+
+	for _, pair := range typed {
+		if !kept[pair.Name] {
+			merged = append(merged, api.TemplateSecret{Name: pair.Name, Value: &pair.Value})
+		}
+	}
+
+	return merged, changed, nil
 }
 
 func ValidateMounts(mounts []api.NetworkVolumeMount) error {

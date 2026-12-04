@@ -13,27 +13,28 @@ import (
 	"featherless.ai/featherless-cloud/internal/output"
 )
 
-// templateFlags are the settings templates create and update take. --env and
-// --remove-env change single variables; any other repeated flag replaces its
-// whole list.
+// templateFlags are the settings templates create and update take. --env,
+// --secret and their --remove- flags change single variables; any other
+// repeated flag replaces its whole list.
 type templateFlags struct {
-	description string
-	visibility  string
-	template    string
-	image       string
-	registry    string
-	computeType string
-	gpuType     string
-	gpuCount    string
-	cpuCores    string
-	disk        string
-	volume      []string
-	command     string
-	env         []string
-	removeEnv   []string
-	secret      []string
-	port        []string
-	tag         []string
+	description  string
+	visibility   string
+	template     string
+	image        string
+	registry     string
+	computeType  string
+	gpuType      string
+	gpuCount     string
+	cpuCores     string
+	disk         string
+	volume       []string
+	command      string
+	env          []string
+	removeEnv    []string
+	secret       []string
+	removeSecret []string
+	port         []string
+	tag          []string
 }
 
 func withTemplateFlags(cmd *cobra.Command, flags *templateFlags) {
@@ -59,7 +60,8 @@ func withTemplateFlags(cmd *cobra.Command, flags *templateFlags) {
 	shared.Option(cmd, &flags.command, "--command <string>", "", "start command (whitespace-split, no shell quoting)")
 	shared.Repeatable(cmd, &flags.env, "--env <K=V>", "set an environment variable, repeatable; the others stay")
 	shared.Repeatable(cmd, &flags.removeEnv, "--remove-env <name>", "remove an environment variable, repeatable")
-	shared.Repeatable(cmd, &flags.secret, "--secret <K=V>", "secret variable, repeatable; replaces the saved secrets")
+	shared.Repeatable(cmd, &flags.secret, "--secret <K=V>", "set a secret variable, repeatable; the others stay")
+	shared.Repeatable(cmd, &flags.removeSecret, "--remove-secret <name>", "remove a secret variable, repeatable")
 	shared.Repeatable(cmd, &flags.port, "--port <port>", "serve this port at a public HTTPS address, repeatable")
 	shared.Repeatable(cmd, &flags.tag, "--tag <tag>", "label such as AMD or \"CUDA 12.8\", repeatable; replaces the saved tags")
 }
@@ -72,21 +74,19 @@ func changed(cmd *cobra.Command, name, value string) *string {
 	return &value
 }
 
-func variables(values []string, label string) ([]api.EnvVar, error) {
-	pairs, err := shared.ParseRepeatable(values, label)
-	if err != nil {
-		return nil, err
-	}
-
-	return shared.ToEnvironment(pairs)
-}
-
 // templateBody holds only the flags that were typed, so an update changes nothing else.
-// environment is what --env and --remove-env change: the saved template's, or
-// none for a new one; --template swaps in the official template's.
-func templateBody(client api.Cloud, flags templateFlags, cmd *cobra.Command, ctx *output.Context, environment []api.EnvVar) (api.TemplateBody, error) {
+// The variable flags change saved's variables and secrets, or none for a new
+// template; --template swaps in the official template's variables.
+func templateBody(client api.Cloud, flags templateFlags, cmd *cobra.Command, ctx *output.Context, saved *api.Template) (api.TemplateBody, error) {
 	var body api.TemplateBody
+	var environment []api.EnvVar
+	var secretNames []string
 	requestCtx := cmd.Context()
+
+	if saved != nil {
+		environment = saved.Environment
+		secretNames = saved.SecretNames
+	}
 
 	if flags.template != "" && flags.image != "" {
 		return body, errs.New("Choose either --template or --image.")
@@ -232,13 +232,15 @@ func templateBody(client api.Cloud, flags templateFlags, cmd *cobra.Command, ctx
 		}
 	}
 
-	if len(flags.secret) > 0 {
-		secrets, err := variables(flags.secret, "secret")
+	if len(flags.secret) > 0 || len(flags.removeSecret) > 0 {
+		secrets, changed, err := shared.MergeSecrets(secretNames, flags.secret, flags.removeSecret)
 		if err != nil {
 			return body, err
 		}
 
-		body.Secrets = secrets
+		if changed {
+			body.Secrets = secrets
+		}
 	}
 
 	if len(flags.port) > 0 {

@@ -355,6 +355,43 @@ func TestMergeEnvironmentRefuses(t *testing.T) {
 	wantError(t, err, "Set or remove A, not both.")
 }
 
+func TestMergeSecretsKeepsSavedSecretsByNameAndSetsTheTypedOnes(t *testing.T) {
+	newValue, keyValue := "new", "x"
+	got, changed, err := MergeSecrets([]string{"TOKEN", "OLD", "KEEP"}, []string{"KEY=x", "TOKEN=new"}, []string{"OLD", "MISSING"})
+	want := []api.TemplateSecret{{Name: "TOKEN", Value: &newValue}, {Name: "KEEP"}, {Name: "KEY", Value: &keyValue}}
+
+	if err != nil || !changed || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, %v, %v; want %#v, changed", got, changed, err, want)
+	}
+}
+
+func TestMergeSecretsReportsNoChangeWhenNothingIsSetOrRemoved(t *testing.T) {
+	got, changed, err := MergeSecrets([]string{"TOKEN"}, nil, []string{"MISSING"})
+
+	if err != nil || changed {
+		t.Errorf("got %#v, %v, %v; want no change", got, changed, err)
+	}
+}
+
+func TestMergeSecretsRemovingEverySecretLeavesAnEmptyList(t *testing.T) {
+	got, changed, err := MergeSecrets([]string{"TOKEN"}, nil, []string{"TOKEN"})
+
+	if err != nil || !changed || got == nil || len(got) != 0 {
+		t.Errorf("got %#v, %v, %v; want an empty list", got, changed, err)
+	}
+}
+
+func TestMergeSecretsRefuses(t *testing.T) {
+	_, _, err := MergeSecrets(nil, []string{"novalue"}, nil)
+	wantError(t, err, `--secret expects NAME=VALUE, got "novalue"`)
+
+	_, _, err = MergeSecrets(nil, nil, []string{"9BAD"})
+	wantError(t, err, `--remove-secret expects a variable name, got "9BAD"`)
+
+	_, _, err = MergeSecrets(nil, []string{"A=1"}, []string{"A"})
+	wantError(t, err, "Set or remove A, not both.")
+}
+
 func TestValidateMountsAcceptsDisjointAbsolutePaths(t *testing.T) {
 	err := ValidateMounts([]api.NetworkVolumeMount{
 		{NetworkVolumeID: "a", MountPath: "/workspace"},
