@@ -42,7 +42,7 @@ func newCreateCommand() *cobra.Command {
 				return err
 			}
 
-			body, err := templateBody(client, flags, cmd, ctx)
+			body, err := templateBody(client, flags, cmd, ctx, nil)
 			if err != nil {
 				return err
 			}
