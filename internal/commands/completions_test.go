@@ -20,6 +20,8 @@ type fakeCloud struct {
 	registryCredentials func() ([]api.RegistryCredential, error)
 	getJob              func(id string) (api.RunJob, error)
 	pricing             func(workload api.Workload) ([]api.PriceRate, error)
+	createJob           func(body api.CreateRunJobBody) (api.RunJob, error)
+	jobQueue            func() (api.RunJobQueue, error)
 }
 
 func (f *fakeCloud) RegistryCredentials(ctx context.Context) ([]api.RegistryCredential, error) {
@@ -32,6 +34,14 @@ func (f *fakeCloud) GetJob(ctx context.Context, id string) (api.RunJob, error) {
 
 func (f *fakeCloud) Pricing(ctx context.Context, workload api.Workload) ([]api.PriceRate, error) {
 	return f.pricing(workload)
+}
+
+func (f *fakeCloud) CreateJob(ctx context.Context, body api.CreateRunJobBody, idempotencyKey string) (api.RunJob, error) {
+	return f.createJob(body)
+}
+
+func (f *fakeCloud) JobQueue(ctx context.Context) (api.RunJobQueue, error) {
+	return f.jobQueue()
 }
 
 func completerContext(cloud api.Cloud, args ...string) *completion.Context {

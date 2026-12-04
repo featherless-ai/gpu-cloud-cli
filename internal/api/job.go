@@ -74,6 +74,10 @@ type RunJob struct {
 	NetworkVolumeMounts []RunJobVolumeMount      `json:"networkVolumeMounts"`
 	CreatedAt           string                   `json:"createdAt"`
 	UpdatedAt           string                   `json:"updatedAt"`
+
+	// CreditRequiredMicros is the credit the job holds when it starts: its
+	// whole time limit at its hourly rate. Older APIs leave it out.
+	CreditRequiredMicros *string `json:"creditRequiredMicros,omitzero"`
 }
 
 type ComputeDiscount struct {
@@ -91,6 +95,17 @@ type RunJobVolumeMount struct {
 	ID        string `json:"id" format:"uuid"`
 	Name      string `json:"name"`
 	MountPath string `json:"mountPath"`
+}
+
+// RunJobQueue counts the organization's Run Jobs that have not ended.
+type RunJobQueue struct {
+	Pending    int `json:"pending"`
+	Waiting    int `json:"waiting"`
+	Running    int `json:"running"`
+	QueueLimit int `json:"queueLimit"`
+	// AvailableCreditMicros is what a waiting job's credit hold is checked
+	// against; null when credit does not hold Run Jobs back.
+	AvailableCreditMicros Nullish[string] `json:"availableCreditMicros,omitzero"`
 }
 
 type RunJobList struct {

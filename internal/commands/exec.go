@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -15,15 +16,18 @@ import (
 	"featherless.ai/featherless-cloud/internal/commands/job"
 	"featherless.ai/featherless-cloud/internal/commands/shared"
 	"featherless.ai/featherless-cloud/internal/completion"
+	"featherless.ai/featherless-cloud/internal/config"
 	"featherless.ai/featherless-cloud/internal/errs"
 	"featherless.ai/featherless-cloud/internal/output"
 	"featherless.ai/featherless-cloud/internal/project"
+	"featherless.ai/featherless-cloud/internal/version"
 )
 
 const (
 	pollInterval      = 2 * time.Second
 	maxReconnectDelay = 10 * time.Second
 	finishedGrace     = 10 * time.Second
+	microsPerCent     = 10_000
 )
 
 type execOptions struct {
@@ -509,6 +513,8 @@ func runExec(cmd *cobra.Command, command []string, opts *execOptions) error {
 		return err
 	}
 
+	warnIfWaitingForCredit(cmd, ctx, client, submitted)
+
 	if opts.detach {
 		ctx.Output(submitted, func() output.Result { return output.Result{Text: submitted.ShortID} })
 		return nil
@@ -536,6 +542,75 @@ func runExec(cmd *cobra.Command, command []string, opts *execOptions) error {
 	}
 
 	return nil
+}
+
+// warnIfWaitingForCredit says what a Run Job held back by credit needs to
+// start. It is advice: when the amounts cannot be read, it says nothing.
+func warnIfWaitingForCredit(cmd *cobra.Command, ctx *output.Context, client api.Cloud, job api.RunJob) {
+	isWaitingForCredit := job.StatusReason != nil && *job.StatusReason == "queue_credit"
+
+	if !isWaitingForCredit {
+		return
+	}
+
+	if job.CreditRequiredMicros == nil {
+		return
+	}
+
+	queue, err := client.JobQueue(cmd.Context())
+
+	if err != nil {
+		return
+	}
+
+	if queue.AvailableCreditMicros.Value == nil {
+		return
+	}
+
+	required, err := strconv.ParseInt(*job.CreditRequiredMicros, 10, 64)
+
+	if err != nil {
+		return
+	}
+
+	available, err := strconv.ParseInt(*queue.AvailableCreditMicros.Value, 10, 64)
+
+	if err != nil {
+		return
+	}
+
+	// What must be covered rounds up to the cent, so adding the amount shown is always enough.
+	shortfall := roundUpToCent(required - available)
+
+	if shortfall <= 0 {
+		return
+	}
+
+	var timeLimit string
+
+	switch {
+	case job.TimeoutSeconds%3600 == 0:
+		timeLimit = fmt.Sprintf("%d h", job.TimeoutSeconds/3600)
+	case job.TimeoutSeconds%60 == 0:
+		timeLimit = fmt.Sprintf("%d min", job.TimeoutSeconds/60)
+	default:
+		timeLimit = fmt.Sprintf("%d s", job.TimeoutSeconds)
+	}
+
+	toAdd := version.FormatDollars(strconv.FormatInt(shortfall, 10))
+	billing := config.ConsoleBaseURL() + "/billing"
+
+	ctx.Warn(fmt.Sprintf("Run Job %s is waiting for credit. Credit must cover the full %s time limit. Add %s more at %s to start this job.", job.ShortID, timeLimit, toAdd, billing))
+}
+
+func roundUpToCent(micros int64) int64 {
+	remainder := ((micros % microsPerCent) + microsPerCent) % microsPerCent
+
+	if remainder == 0 {
+		return micros
+	}
+
+	return micros + microsPerCent - remainder
 }
 
 func newExecCommand() *cobra.Command {

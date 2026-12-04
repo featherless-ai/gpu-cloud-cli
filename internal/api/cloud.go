@@ -52,6 +52,7 @@ type Cloud interface {
 	ListJobs(ctx context.Context, page, limit int) (RunJobList, error)
 	GetJob(ctx context.Context, id string) (RunJob, error)
 	CreateJob(ctx context.Context, body CreateRunJobBody, idempotencyKey string) (RunJob, error)
+	JobQueue(ctx context.Context) (RunJobQueue, error)
 	// JobLogs leaves the line count to the API when tailLines is 0.
 	JobLogs(ctx context.Context, id string, tailLines int, section LogSection) (RunJobLogs, error)
 	// JobLogHistory is one stored run's output, as the logs history keeps it.
@@ -523,6 +524,10 @@ func (c *Client) GetJob(ctx context.Context, id string) (RunJob, error) {
 func (c *Client) CreateJob(ctx context.Context, body CreateRunJobBody, idempotencyKey string) (RunJob, error) {
 	request := call{method: http.MethodPost, path: "/run-jobs/", body: body, idempotencyKey: idempotencyKey}
 	return typed[RunJob](ctx, c, request)
+}
+
+func (c *Client) JobQueue(ctx context.Context) (RunJobQueue, error) {
+	return typed[RunJobQueue](ctx, c, call{method: http.MethodGet, path: "/run-jobs/queue"})
 }
 
 func (c *Client) JobLogs(ctx context.Context, id string, tailLines int, section LogSection) (RunJobLogs, error) {

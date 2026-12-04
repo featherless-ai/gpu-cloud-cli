@@ -149,3 +149,47 @@ func TestJobClientReadsAnEarlierAttemptsOutputByItsRunID(t *testing.T) {
 		t.Errorf("requests = %#v, want %q", requests, want)
 	}
 }
+
+func TestJobClientReadsTheCreditAvailableToWaitingRunJobs(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want *string
+	}{
+		{"enforced", `{"pending":1,"waiting":1,"running":0,"queueLimit":1000,"availableCreditMicros":"9833332"}`, new("9833332")},
+		{"not enforced", `{"pending":1,"waiting":1,"running":0,"queueLimit":1000,"availableCreditMicros":null}`, nil},
+		{"an older API", `{"pending":1,"waiting":1,"running":0,"queueLimit":1000}`, nil},
+	}
+
+	for _, c := range cases {
+		server := newFakeAPI(t, respondJSON(200, c.body))
+		queue, err := NewClient(server.URL, "secret").JobQueue(context.Background())
+
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+
+		if !reflect.DeepEqual(queue.AvailableCreditMicros.Value, c.want) {
+			t.Errorf("%s: available = %v, want %v", c.name, queue.AvailableCreditMicros.Value, c.want)
+		}
+
+		requests := server.Requests()
+
+		if len(requests) != 1 || requests[0].URI != "/run-jobs/queue" {
+			t.Errorf("%s: requests = %#v", c.name, requests)
+		}
+	}
+}
+
+func TestJobClientReadsTheCreditARunJobNeedsToStart(t *testing.T) {
+	withCredit := strings.Replace(jobJSON, `"updatedAt": "2026-09-04T12:29:43.109Z"`, `"updatedAt": "2026-09-04T12:29:43.109Z", "creditRequiredMicros": "60107517"`, 1)
+	job, err := parse[RunJob]([]byte(withCredit))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if job.CreditRequiredMicros == nil || *job.CreditRequiredMicros != "60107517" {
+		t.Errorf("creditRequiredMicros = %v, want 60107517", job.CreditRequiredMicros)
+	}
+}
