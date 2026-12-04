@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -12,8 +13,9 @@ import (
 	"featherless.ai/featherless-cloud/internal/output"
 )
 
-// templateFlags are the settings templates create and update take; a
-// repeated flag replaces that whole list.
+// templateFlags are the settings templates create and update take. --env and
+// --remove-env change single variables; any other repeated flag replaces its
+// whole list.
 type templateFlags struct {
 	description string
 	visibility  string
@@ -28,6 +30,7 @@ type templateFlags struct {
 	volume      []string
 	command     string
 	env         []string
+	removeEnv   []string
 	secret      []string
 	port        []string
 	tag         []string
@@ -54,7 +57,8 @@ func withTemplateFlags(cmd *cobra.Command, flags *templateFlags) {
 	shared.Repeatable(cmd, &flags.volume, "--volume <name:path>", "mount a network volume, repeatable")
 	completion.Flag(cmd, "volume", shared.VolumeMounts)
 	shared.Option(cmd, &flags.command, "--command <string>", "", "start command (whitespace-split, no shell quoting)")
-	shared.Repeatable(cmd, &flags.env, "--env <K=V>", "environment variable, repeatable")
+	shared.Repeatable(cmd, &flags.env, "--env <K=V>", "set an environment variable, repeatable; the others stay")
+	shared.Repeatable(cmd, &flags.removeEnv, "--remove-env <name>", "remove an environment variable, repeatable")
 	shared.Repeatable(cmd, &flags.secret, "--secret <K=V>", "secret variable, repeatable; replaces the saved secrets")
 	shared.Repeatable(cmd, &flags.port, "--port <port>", "serve this port at a public HTTPS address, repeatable")
 	shared.Repeatable(cmd, &flags.tag, "--tag <tag>", "label such as AMD or \"CUDA 12.8\", repeatable; replaces the saved tags")
@@ -78,7 +82,9 @@ func variables(values []string, label string) ([]api.EnvVar, error) {
 }
 
 // templateBody holds only the flags that were typed, so an update changes nothing else.
-func templateBody(client api.Cloud, flags templateFlags, cmd *cobra.Command, ctx *output.Context) (api.TemplateBody, error) {
+// environment is what --env and --remove-env change: the saved template's, or
+// none for a new one; --template swaps in the official template's.
+func templateBody(client api.Cloud, flags templateFlags, cmd *cobra.Command, ctx *output.Context, environment []api.EnvVar) (api.TemplateBody, error) {
 	var body api.TemplateBody
 	requestCtx := cmd.Context()
 
@@ -117,6 +123,7 @@ func templateBody(client api.Cloud, flags templateFlags, cmd *cobra.Command, ctx
 		}
 
 		body.BaseTemplateID = &base.ID
+		environment = base.Environment
 
 		checked, err := shared.CheckTemplateVersion(base, version)
 		if err != nil {
@@ -214,13 +221,15 @@ func templateBody(client api.Cloud, flags templateFlags, cmd *cobra.Command, ctx
 		}
 	}
 
-	if len(flags.env) > 0 {
-		environment, err := variables(flags.env, "env")
+	if len(flags.env) > 0 || len(flags.removeEnv) > 0 {
+		merged, err := shared.MergeEnvironment(environment, flags.env, flags.removeEnv)
 		if err != nil {
 			return body, err
 		}
 
-		body.Environment = environment
+		if !slices.Equal(merged, environment) {
+			body.Environment = merged
+		}
 	}
 
 	if len(flags.secret) > 0 {

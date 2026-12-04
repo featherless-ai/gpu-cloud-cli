@@ -163,6 +163,64 @@ func ToEnvironment(pairs []api.EnvVar) ([]api.EnvVar, error) {
 	return pairs, nil
 }
 
+// MergeEnvironment sets the --env variables in current and drops the
+// --remove-env names; every other variable keeps its value and place.
+func MergeEnvironment(current []api.EnvVar, set, remove []string) ([]api.EnvVar, error) {
+	pairs, err := ParseRepeatable(set, "env")
+	if err != nil {
+		return nil, err
+	}
+
+	typed, err := ToEnvironment(pairs)
+	if err != nil {
+		return nil, err
+	}
+
+	values := map[string]string{}
+
+	for _, pair := range typed {
+		values[pair.Name] = pair.Value
+	}
+
+	removed := map[string]bool{}
+
+	for _, name := range remove {
+		if !envNamePattern.MatchString(name) {
+			return nil, errs.Newf("--remove-env expects a variable name, got \"%s\"", name)
+		}
+
+		if _, isSet := values[name]; isSet {
+			return nil, errs.Newf("Set or remove %s, not both.", name)
+		}
+
+		removed[name] = true
+	}
+
+	merged := []api.EnvVar{}
+	kept := map[string]bool{}
+
+	for _, variable := range current {
+		if removed[variable.Name] {
+			continue
+		}
+
+		if value, isSet := values[variable.Name]; isSet {
+			variable.Value = value
+		}
+
+		merged = append(merged, variable)
+		kept[variable.Name] = true
+	}
+
+	for _, pair := range typed {
+		if !kept[pair.Name] {
+			merged = append(merged, pair)
+		}
+	}
+
+	return merged, nil
+}
+
 func ValidateMounts(mounts []api.NetworkVolumeMount) error {
 	volumeIDs := map[string]bool{}
 

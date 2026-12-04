@@ -27,12 +27,17 @@ func swap[T any](t *testing.T, target *T, value T) {
 type fakeCloud struct {
 	api.Cloud
 	getInstance           func(id string) (api.Instance, error)
+	patchInstance         func(id string, body api.UpdateInstanceBody) (api.Instance, error)
 	sshKeys               func() ([]api.SSHKey, error)
 	createTerminalSession func(id string, columns, rows int, target api.TerminalTarget) (api.TerminalSession, error)
 }
 
 func (f *fakeCloud) GetInstance(ctx context.Context, id string) (api.Instance, error) {
 	return f.getInstance(id)
+}
+
+func (f *fakeCloud) PatchInstance(ctx context.Context, id string, body api.UpdateInstanceBody) (api.Instance, error) {
+	return f.patchInstance(id, body)
 }
 
 func (f *fakeCloud) SSHKeys(ctx context.Context) ([]api.SSHKey, error) {
